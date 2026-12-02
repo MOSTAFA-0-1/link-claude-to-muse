@@ -1,0 +1,6 @@
+# Tasks, results and patches are byte-exact: no line-ending conversion,
+# so SHA-256 manifests match and patches apply on Windows checkouts.
+projects/** -text
+*.patch -text
+*.diff -text
+*.sh text eol=lf

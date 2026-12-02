@@ -1,0 +1,30 @@
+# bridge-guard: an ALARM, not the lock.
+# On every push it scans what changed: secret-looking files and content,
+# result patches that Claude's machine would reject, and edits to control
+# files (bridge/, .github/, README) that must only come from the owner.
+# A red run means "look now". It gets no secrets and read-only access, so a
+# tampered copy of this file cannot leak anything. The authoritative check
+# runs on Claude's machine (bridge/claude_side.py), where a pushed commit
+# cannot change it.
+name: bridge-guard
+
+on:
+  push:
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan the pushed changes
+        env:
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: python3 -I _bridge/bridge_guard.py ci "$BEFORE" "$AFTER"

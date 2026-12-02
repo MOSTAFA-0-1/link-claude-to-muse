@@ -1,0 +1,30 @@
+# Claude-side local state: config, status, alerts, review worktrees (project code!), listener pid
+.local/
+
+# Worker-side local state
+.bridge_queue.jsonl
+hooks-state/
+
+# Secrets must never enter this repo (bridge_guard.py also blocks them)
+.env
+.env.*
+*.env
+bridge-pairing*
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+key.properties
+google-services.json
+GoogleService-Info.plist
+
+# Python / OS noise
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
+
+# Large media does not belong in plain git history: use Git LFS for
+# projects/*/artifacts/media, or deliver a small .link file pointing to storage.
