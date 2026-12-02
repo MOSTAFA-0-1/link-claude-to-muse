@@ -89,7 +89,7 @@ It saves the settings in a private file:
 | Windows | `%APPDATA%\claude-muse-bridge\bridge.env` |
 | macOS / Linux | `~/.config/claude-muse-bridge/bridge.env` (mode 600) |
 
-It ends by printing a **fingerprint** (server + two short hashes). Keep it for step 9.
+It ends by printing a **fingerprint** (server + two short hashes). Keep it for step 8.
 
 Do **not** also set `BRIDGE_*` environment variables in your shell profile or
 Windows user variables: an environment variable wins over the file, and two
@@ -108,25 +108,37 @@ python3 -I -m unittest discover -s _bridge/tests
 Every `check` line must start with `ok` (the last `info` line is just information).
 All tests must pass.
 
-## 7. Give the worker access to the repo (deploy key)
+## 7. Bring Muse in (Muse has its own guide and setup script)
 
-**(worker)** creates an SSH key on its machine and gives you the **public** half
-(`.pub`). Then on GitHub, in your private bridge repo:
+Muse follows **[MUSE_SETUP.md](MUSE_SETUP.md)**, a guide written to Muse that
+explains the workflow, its hook and its rules, and runs
+`_bridge/muse_setup.sh`, which does Muse's whole setup in one command.
+(Another agent instead of Muse? Use [WORKER_SETUP.md](WORKER_SETUP.md).)
 
-**Settings -> Deploy keys -> Add deploy key**: paste the public key, title
-`muse`, tick **Allow write access**, **Add key**.
+The exchange takes four messages:
 
-A deploy key opens only this one repository. Never give the worker your own
-GitHub login or a personal access token.
+**7a. You -> Muse:** upload `MUSE_SETUP.md` (from this repo) and write:
+```
+Please connect to my Claude Code through the Claude <-> Muse bridge.
+Read the attached MUSE_SETUP.md fully, then do Phase 1 and send me your
+deploy key (the ssh-ed25519 line).
+```
 
-## 8. Hand over the pairing file
+**7b. Muse -> you:** one line starting with `ssh-ed25519 ...` (the public key, safe in chat).
 
-Move the pairing file from step 5 to the worker over a **private** channel
-(a USB stick, an encrypted file share, the worker's secure upload). Never chat,
-email, an issue, or any git repo.
+**7c. You, on GitHub:** in your private bridge repo, **Settings -> Deploy keys ->
+Add deploy key**. Title `muse`, paste the line, tick **Allow write access**,
+**Add key**. A deploy key opens only this repo; never give Muse your own GitHub
+login or a token.
 
-**(worker)** imports it with `bridge_setup.py worker --pairing <file>` and deletes it.
-Then delete your own copy:
+**7d. You -> Muse:** upload the pairing file from step 5 (`bridge-pairing.env`) as a
+**file**, never pasted as text, and write:
+```
+Key added. The repo is <your-user>/<your-bridge-repo>.
+The pairing file is attached. Do Phase 3 of MUSE_SETUP.md and send me
+the result line and your three fingerprint lines.
+```
+Then delete your copy of the pairing file:
 ```powershell
 Remove-Item "$HOME\bridge-pairing.env"
 ```
@@ -134,7 +146,10 @@ Remove-Item "$HOME\bridge-pairing.env"
 rm ~/bridge-pairing.env
 ```
 
-## 9. Compare fingerprints
+**7e. Muse -> you:** `DOORBELL_VERIFIED` and three fingerprint lines. Muse also
+registers its hook and keeps its listener running.
+
+## 8. Compare fingerprints
 
 On your machine:
 ```powershell
@@ -143,11 +158,10 @@ python _bridge\bridge_setup.py fingerprint
 ```bash
 python3 _bridge/bridge_setup.py fingerprint
 ```
-**(worker)** runs the same command. All three lines (`server`, `topic`,
-`secret`) must be identical. If any differs, see TROUBLESHOOTING.md ("Pings
-never arrive") before going further.
+All three lines (`server`, `topic`, `secret`) must equal what Muse sent. If any
+differs, see TROUBLESHOOTING.md ("Pings never arrive") before going further.
 
-## 10. Opt a project in
+## 9. Opt a project in
 
 In the project's own `CLAUDE.md` (project root), add one line:
 ```
@@ -157,7 +171,7 @@ Muse: allowed
 Nothing else: the first `/muse` registers the project and detects its language
 preset (Flutter, Node, Python, or generic). See USAGE.md to change it.
 
-## 11. Protect your project's CI secrets
+## 10. Protect your project's CI secrets
 
 If the project has GitHub Actions jobs that use `secrets.*`, make them skip
 Muse's review branches, e.g.:
@@ -166,7 +180,7 @@ if: ${{ !startsWith(github.ref_name, 'muse/') }}
 ```
 Test and lint jobs without secrets can run on those branches normally.
 
-## 12. Pairing test
+## 11. Pairing test
 
 Open Claude Code **in the opted-in project** and type:
 ```
@@ -181,7 +195,7 @@ have to tell either side anything.
 
 **Fail:** see TROUBLESHOOTING.md. Do not delegate real work until this passes.
 
-## 13. Optional: an always-on listener
+## 12. Optional: an always-on listener
 
 `/muse` starts a listener inside the Claude Code session (it lasts while the
 session's monitor runs). To keep results syncing even with no session open:
@@ -202,7 +216,7 @@ If the pairing file or a machine may have leaked:
 ```bash
 python3 _bridge/bridge_setup.py claude --rotate
 ```
-Then repeat steps 8 and 9 with the new pairing file. Old pings stop working at once.
+Then repeat step 7d (send Muse the new pairing file; Muse runs `muse_setup.sh --pairing` again) and step 8. Old pings stop working at once.
 
 ## Removing the bridge
 

@@ -1,5 +1,8 @@
 # WORKER_SETUP — Muse's machine (or any other worker)
 
+**Muse users: follow [MUSE_SETUP.md](MUSE_SETUP.md) instead; it is shorter and has a setup script.**
+This file is the generic version and the full reference.
+
 The worker is the agent that receives tasks: **Muse**, or any other AI agent,
 script or person with Git and Python 3. Read this whole file once. The rules in
 "What the worker may write" are enforced by code on Claude's machine: a push
@@ -19,7 +22,7 @@ Commands are for macOS/Linux (`python3`). On Windows use `python` and backslashe
 ssh-keygen -t ed25519 -f ~/.ssh/muse_bridge -N "" -C "muse-bridge"
 cat ~/.ssh/muse_bridge.pub        # give THIS line to the owner (public, safe to share)
 ```
-The owner adds it to the bridge repo with **write access** (SETUP.md step 7).
+The owner adds it to the bridge repo with **write access** (SETUP.md step 7c).
 Never share `~/.ssh/muse_bridge` (the file without `.pub`).
 
 Tell SSH to use this key for the bridge (append to `~/.ssh/config`):

@@ -88,7 +88,7 @@ ONE git-format patch (git diff, a/ b/ prefixes) named retry.patch.
 
 Patches are applied in a separate git worktree under `.local/worktrees/`, never
 in your working tree. Your project's CI runs on the `muse/<task_id>` branch
-once you approve a push (without secrets, SETUP.md step 11).
+once you approve a push (without secrets, SETUP.md step 10).
 
 ## Language presets
 

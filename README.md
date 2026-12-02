@@ -62,21 +62,23 @@ Read [SECURITY.md](SECURITY.md) for the full threat model.
    python _bridge/bridge_setup.py claude          # Windows
    python3 _bridge/bridge_setup.py claude         # macOS / Linux
    ```
-3. **Give Muse access:** a deploy key with write access, plus the one-time
-   pairing file the wizard wrote. Muse runs `bridge_setup.py worker`.
+3. **Bring Muse in:** send Muse [MUSE_SETUP.md](MUSE_SETUP.md). Muse sends back
+   its deploy key; you add it on GitHub and send the repo name and the one-time
+   pairing file; Muse runs `_bridge/muse_setup.sh`, which ends with `DOORBELL_VERIFIED`.
 4. **Compare fingerprints** on both sides. All three values must match.
 5. **Opt a project in** (`Muse: allowed` in its `CLAUDE.md`) and run a pairing test:
    `/muse Pairing test: return ONE file pong.md that contains PONG.`
 
 Step by step, with every command: **[SETUP.md](SETUP.md)** (Claude's side) and
-**[WORKER_SETUP.md](WORKER_SETUP.md)** (Muse's side).
+**[MUSE_SETUP.md](MUSE_SETUP.md)** (Muse's side).
 
 ## Documents
 
 | File | What it is for |
 |---|---|
 | [SETUP.md](SETUP.md) | Owner + Claude's machine: install, pair, test. |
-| [WORKER_SETUP.md](WORKER_SETUP.md) | Muse's (or any worker's) machine, and the rules the worker must follow. |
+| [MUSE_SETUP.md](MUSE_SETUP.md) | Written to Muse: the workflow, its hook, its rules; runs `muse_setup.sh`. Send it to Muse. |
+| [WORKER_SETUP.md](WORKER_SETUP.md) | Any other worker, and the full worker reference. |
 | [USAGE.md](USAGE.md) | Task types, prompt templates, results, review, commands. |
 | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | Every failure seen in real use, and its fix. |
 | [SECURITY.md](SECURITY.md) | Threat model, what each secret protects, incident response. |
@@ -93,6 +95,7 @@ _bridge/                      the bridge tools (Python 3, no dependencies)
   listen_ntfy.py, notify.py   doorbell listener / sender
   finish_task.py              worker: deliver a result in one safe step
   worker_tasks.py             worker: list / watch open tasks (any agent, cron)
+  muse_setup.sh               Muse: one-command setup + doorbell self-test
   muse_side_hook.sh           worker: Muse's hook (wake only when a task is open)
   start_claude_side.ps1/.sh   optional always-on listener
   tests/                      offline test suite
