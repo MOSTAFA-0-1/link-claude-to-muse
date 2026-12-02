@@ -449,9 +449,10 @@ class Bridge:
             ok &= bool(good)
             print(("ok   " if good else "FAIL ") + msg)
 
+        print(f"info bridge name {P.prefix()} (settings {P.settings_file()})")
         for name in ("BRIDGE_NTFY_SERVER", "BRIDGE_NTFY_TOPIC", "BRIDGE_HMAC_SECRET"):
             v, source = P.get_env_with_source(name)
-            line(bool(v), f"{name} set ({len(v)} chars, from {source})")
+            line(bool(v), f"{P.real_name(name)} set ({len(v)} chars, from {source})")
         sf = P.settings_file()
         if os.name != "nt" and sf.is_file():
             line(not (sf.stat().st_mode & 0o077), f"{sf} is private (mode 600)")

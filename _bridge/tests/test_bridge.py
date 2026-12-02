@@ -625,6 +625,42 @@ class Listener(Env):
         self.assertIn("already running", out.getvalue())
 
 
+class BridgeNames(unittest.TestCase):
+    """Several bridges on one machine: each clone's NAME prefixes its settings."""
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="bridge-names-"))
+        self.saved = {k: os.environ.pop(k, None) for k in ("BRIDGE_PREFIX", "BRIDGE_PROFILE_FILE",
+                                                           "BRIDGE_SETTINGS_FILE", "WORK_NTFY_TOPIC")}
+        os.environ["BRIDGE_PROFILE_FILE"] = str(self.tmp / "profile.json")
+
+    def tearDown(self):
+        for k, v in self.saved.items():
+            os.environ.pop(k, None)
+            if v is not None:
+                os.environ[k] = v
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_default_name_is_bridge(self):
+        self.assertEqual(P.prefix(), "BRIDGE")
+        self.assertEqual(P.real_name("BRIDGE_NTFY_TOPIC"), "BRIDGE_NTFY_TOPIC")
+        self.assertEqual(P.settings_file().name, "bridge.env")
+
+    def test_profile_name_maps_every_setting(self):
+        (self.tmp / "profile.json").write_text('{"prefix": "WORK"}')
+        self.assertEqual(P.prefix(), "WORK")
+        self.assertEqual(P.real_name("BRIDGE_HMAC_SECRET"), "WORK_HMAC_SECRET")
+        self.assertEqual(P.real_name("BRIDGE_SETTINGS_FILE"), "BRIDGE_SETTINGS_FILE")
+        self.assertEqual(P.settings_file().name, "work.env")
+        os.environ["WORK_NTFY_TOPIC"] = "w" * 20
+        self.assertEqual(P.get_env_with_source("BRIDGE_NTFY_TOPIC"), ("w" * 20, "process"))
+
+    def test_bad_names_are_refused(self):
+        for bad in ("work", "1WORK", "W", "WORK-1", "A" * 40):
+            os.environ["BRIDGE_PREFIX"] = bad
+            with self.assertRaises(SystemExit, msg=bad):
+                P.prefix()
+
+
 class Wizard(unittest.TestCase):
     """Runs bridge_setup.py in a sandbox: own settings files, no registry, no ~/.claude install."""
     def setUp(self):
@@ -636,19 +672,20 @@ class Wizard(unittest.TestCase):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def setup(self, *args, settings):
-        env = dict(self.env, BRIDGE_SETTINGS_FILE=str(settings))
+        env = dict(self.env, BRIDGE_SETTINGS_FILE=str(settings),
+                   BRIDGE_PROFILE_FILE=str(settings) + ".profile.json")
         return subprocess.run([sys.executable, "-I", str(KIT / "bridge_setup.py"), *args],
                               capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL)
 
     def test_pairing_round_trip_gives_equal_fingerprints_and_prints_no_secret(self):
         pairing = self.tmp / "pairing.env"
         c = self.setup("claude", "--server", "https://ntfy.example.org", "--pairing-out", str(pairing),
-                       "--no-install", "--yes", settings=self.tmp / "claude.env")
+                       "--no-install", "--store", "file", "--yes", settings=self.tmp / "claude.env")
         self.assertEqual(c.returncode, 0, c.stderr)
         values = P.read_settings_file(pairing)
         self.assertNotIn(values["BRIDGE_HMAC_SECRET"], c.stdout)
         self.assertNotIn(values["BRIDGE_NTFY_TOPIC"], c.stdout)
-        w = self.setup("worker", "--pairing", str(pairing), "--yes", settings=self.tmp / "worker.env")
+        w = self.setup("worker", "--pairing", str(pairing), "--store", "file", "--yes", settings=self.tmp / "worker.env")
         self.assertEqual(w.returncode, 0, w.stderr)
         self.assertFalse(pairing.exists())
         fp = lambda out: [ln for ln in out.splitlines() if ln.strip().startswith(("server", "topic", "secret"))]
@@ -657,16 +694,34 @@ class Wizard(unittest.TestCase):
 
     def test_rejects_http_server_and_keeps_secrets_on_rerun(self):
         bad = self.setup("claude", "--server", "http://ntfy.example.org", "--pairing-out", str(self.tmp / "p.env"),
-                         "--no-install", "--yes", settings=self.tmp / "c.env")
+                         "--no-install", "--store", "file", "--yes", settings=self.tmp / "c.env")
         self.assertNotEqual(bad.returncode, 0)
         args = ("claude", "--server", "https://ntfy.example.org", "--pairing-out", str(self.tmp / "p.env"),
-                "--no-install", "--yes")
+                "--no-install", "--store", "file", "--yes")
         self.setup(*args, settings=self.tmp / "c.env")
         first = P.read_settings_file(self.tmp / "c.env")
         self.setup(*args, settings=self.tmp / "c.env")
         self.assertEqual(first, P.read_settings_file(self.tmp / "c.env"))
         self.setup(*args, "--rotate", settings=self.tmp / "c.env")
         self.assertNotEqual(first["BRIDGE_HMAC_SECRET"], P.read_settings_file(self.tmp / "c.env")["BRIDGE_HMAC_SECRET"])
+
+    def test_named_bridges_do_not_overwrite_each_other(self):
+        common = ("--server", "https://ntfy.example.org", "--no-install", "--store", "file", "--yes")
+        settings = self.tmp / "shared.env"
+        env = dict(self.env, BRIDGE_SETTINGS_FILE=str(settings))
+        for name, prof in (("WORK", "a.json"), ("HOME_LAB", "b.json")):
+            r = subprocess.run([sys.executable, "-I", str(KIT / "bridge_setup.py"), "claude", "--name", name,
+                                "--pairing-out", str(self.tmp / f"{name}.pair"), *common],
+                               capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                               env=dict(env, BRIDGE_PROFILE_FILE=str(self.tmp / prof)))
+            self.assertEqual(r.returncode, 0, r.stderr)
+        stored = P.read_settings_file(settings)
+        self.assertTrue(stored["WORK_NTFY_TOPIC"] and stored["HOME_LAB_NTFY_TOPIC"])
+        self.assertNotEqual(stored["WORK_NTFY_TOPIC"], stored["HOME_LAB_NTFY_TOPIC"])
+        self.assertNotIn("BRIDGE_NTFY_TOPIC", stored)
+        self.assertEqual(json.loads((self.tmp / "a.json").read_text())["prefix"], "WORK")
+        pair = P.read_settings_file(self.tmp / "WORK.pair")          # pairing files use the canonical names
+        self.assertEqual(pair["BRIDGE_NTFY_TOPIC"], stored["WORK_NTFY_TOPIC"])
 
 
 if __name__ == "__main__":

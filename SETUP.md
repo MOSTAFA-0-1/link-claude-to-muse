@@ -75,25 +75,39 @@ python _bridge\bridge_setup.py claude
 ```bash
 python3 _bridge/bridge_setup.py claude
 ```
-It asks four things:
+It asks these things:
 
-1. **Server URL**: the https:// URL from step 4.
-2. **Keep or create the topic and secret.** On a first run it creates both. They are never printed.
-3. **Where to write the pairing file** (default: your home folder, never inside the repo).
-4. **Install `/muse` and the `muse-bridge` skill** into `~/.claude` (answer yes).
+1. **Bridge name** (default `BRIDGE`). Your values are stored under this name:
+   `<NAME>_NTFY_SERVER`, `<NAME>_NTFY_TOPIC`, `<NAME>_HMAC_SECRET`. Pick a name per
+   bridge, for example `MUSE_WORK` for one and `MUSE_HOME` for another, so several
+   bridges (several workflows, several Muses) live on one machine without
+   overwriting each other. Allowed: `A-Z`, `0-9`, `_`, starting with a letter.
+2. **Where to store them** (Windows): `env` = your Windows **user environment
+   variables** (visible in *System Properties -> Environment Variables*), or
+   `file` = a private settings file. macOS/Linux always use the private file.
+3. **Server URL**: the https:// URL from step 4.
+4. **Keep or create the topic and secret.** On a first run it creates both. They are never printed.
+5. **Where to write the pairing file** (default: your home folder, never inside the repo).
+6. **Slash command name** (default `muse`) and whether to **install it** with its skill
+   into `~/.claude` (answer yes). With two bridges, give each its own command,
+   e.g. `/muse-work` and `/muse-home`.
 
-It saves the settings in a private file:
-
-| OS | Settings file |
+| Storage | Where the values are |
 |---|---|
-| Windows | `%APPDATA%\claude-muse-bridge\bridge.env` |
-| macOS / Linux | `~/.config/claude-muse-bridge/bridge.env` (mode 600) |
+| Windows, `env` | User environment variables `<NAME>_NTFY_SERVER`, `<NAME>_NTFY_TOPIC`, `<NAME>_HMAC_SECRET` |
+| Windows, `file` | `%APPDATA%\claude-muse-bridge\<name>.env` |
+| macOS / Linux | `~/.config/claude-muse-bridge/<name>.env` (mode 600) |
+
+The name, storage and command are remembered **per clone** in
+`.bridge-local.json` (gitignored), so every bridge clone knows its own name and
+every tool in it (`/muse`, the listener, `finish_task`, ...) uses the right values.
 
 It ends by printing a **fingerprint** (server + two short hashes). Keep it for step 8.
 
-Do **not** also set `BRIDGE_*` environment variables in your shell profile or
-Windows user variables: an environment variable wins over the file, and two
-different values are the most common reason pings get lost.
+One value per name: do not also set the same `<NAME>_*` variables somewhere
+else with different values (shell profile, a second terminal's environment).
+A variable already present in a terminal wins until you open a new terminal,
+and two different values are the most common reason pings get lost.
 
 ## 6. Self-check and tests
 
@@ -131,19 +145,20 @@ Add deploy key**. Title `muse`, paste the line, tick **Allow write access**,
 **Add key**. A deploy key opens only this repo; never give Muse your own GitHub
 login or a token.
 
-**7d. You -> Muse:** upload the pairing file from step 5 (`bridge-pairing.env`) as a
+**7d. You -> Muse:** upload the pairing file from step 5 (`<name>-pairing.env`, e.g. `bridge-pairing.env`) as a
 **file**, never pasted as text, and write:
 ```
 Key added. The repo is <your-user>/<your-bridge-repo>.
+The bridge name is <NAME> (the name you chose in step 5).
 The pairing file is attached. Do Phase 3 of MUSE_SETUP.md and send me
 the result line and your three fingerprint lines.
 ```
 Then delete your copy of the pairing file:
 ```powershell
-Remove-Item "$HOME\bridge-pairing.env"
+Remove-Item "$HOME\<name>-pairing.env"
 ```
 ```bash
-rm ~/bridge-pairing.env
+rm ~/<name>-pairing.env
 ```
 
 **7e. Muse -> you:** `DOORBELL_VERIFIED` and three fingerprint lines. Muse also

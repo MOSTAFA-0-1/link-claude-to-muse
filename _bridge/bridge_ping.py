@@ -13,11 +13,13 @@ A ping is ONE line:   v1:<kind>:<unix-time>:<nonce>:<hmac-sha256>
 Even an accepted ping is NOT trusted: it only triggers a sync whose
 content is verified separately (see claude_side.py / bridge_guard.py).
 
+Each bridge clone has a NAME (default BRIDGE, see prefix()); the settings
+below are named <NAME>_NTFY_SERVER etc. Shown here with the default name.
 Settings, looked up in this order (the first one found wins):
   1. the process environment
   2. the settings file written by `bridge_setup.py`:
-       Windows       %APPDATA%/claude-muse-bridge/bridge.env
-       macOS/Linux   ~/.config/claude-muse-bridge/bridge.env   (mode 0600)
+       Windows       %APPDATA%/claude-muse-bridge/<name>.env
+       macOS/Linux   ~/.config/claude-muse-bridge/<name>.env   (mode 0600)
      or the file named by BRIDGE_SETTINGS_FILE
   3. Windows only: the User, then Machine, environment in the registry
      (skipped when BRIDGE_NO_REGISTRY is set)
@@ -47,6 +49,48 @@ NONCE_RE = re.compile(r"[0-9a-f]{24}")
 
 SETTING_NAMES = ("BRIDGE_NTFY_SERVER", "BRIDGE_NTFY_TOPIC", "BRIDGE_HMAC_SECRET", "BRIDGE_NTFY_TIMEOUT")
 
+# ---------------------------------------------------------------- one name per bridge
+# Several bridges can live on one machine. Each clone has its own NAME (a prefix,
+# default BRIDGE), kept in <repo>/.bridge-local.json (gitignored, per machine).
+# Its settings are then <NAME>_NTFY_SERVER, <NAME>_NTFY_TOPIC, <NAME>_HMAC_SECRET,
+# <NAME>_NTFY_TIMEOUT, and its settings file is claude-muse-bridge/<name>.env.
+# Code always asks for the canonical BRIDGE_* name; real_name() maps it.
+DEFAULT_PREFIX = "BRIDGE"
+PREFIX_RE = re.compile(r"[A-Z][A-Z0-9_]{0,30}[A-Z0-9]")
+REPO_ROOT = Path(__file__).resolve().parent.parent
+PROFILE_NAME = ".bridge-local.json"
+
+
+def profile_path(root=None):
+    explicit = os.environ.get("BRIDGE_PROFILE_FILE", "")
+    if explicit and root is None:
+        return Path(explicit)
+    return Path(root or REPO_ROOT) / PROFILE_NAME
+
+
+def read_profile(root=None):
+    import json
+    try:
+        data = json.loads(profile_path(root).read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def prefix():
+    """This clone's settings name: BRIDGE_PREFIX env > .bridge-local.json > BRIDGE."""
+    name = os.environ.get("BRIDGE_PREFIX") or read_profile().get("prefix") or DEFAULT_PREFIX
+    if not PREFIX_RE.fullmatch(name):
+        raise SystemExit(f"bad bridge name {name!r}: use 2-32 of A-Z, 0-9 and _, starting with a letter")
+    return name
+
+
+def real_name(name):
+    """BRIDGE_NTFY_TOPIC -> <NAME>_NTFY_TOPIC for this clone (other names unchanged)."""
+    if name in SETTING_NAMES:
+        return prefix() + name[len("BRIDGE"):]
+    return name
+
 
 def settings_file():
     explicit = os.environ.get("BRIDGE_SETTINGS_FILE", "")
@@ -56,7 +100,7 @@ def settings_file():
         base = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming")
     else:
         base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
-    return base / "claude-muse-bridge" / "bridge.env"
+    return base / "claude-muse-bridge" / f"{prefix().lower()}.env"
 
 
 def read_settings_file(path=None):
@@ -98,7 +142,9 @@ def _registry(name):
 
 
 def get_env_with_source(name):
-    """(value, source) where source is 'process', 'file', 'registry' or 'missing'."""
+    """(value, source) where source is 'process', 'file', 'registry' or 'missing'.
+    `name` is the canonical BRIDGE_* name; this clone's real name is looked up."""
+    name = real_name(name)
     val = os.environ.get(name, "")
     if val:
         return val, "process"
@@ -121,14 +167,14 @@ def load_settings():
     secret = get_env("BRIDGE_HMAC_SECRET")
     server = get_env("BRIDGE_NTFY_SERVER").rstrip("/")
     if not TOPIC_RE.fullmatch(topic or ""):
-        raise SystemExit("BRIDGE_NTFY_TOPIC is missing or not 16-64 chars of [A-Za-z0-9_-]")
+        raise SystemExit(f"{real_name('BRIDGE_NTFY_TOPIC')} is missing or not 16-64 chars of [A-Za-z0-9_-]")
     if len(secret) < 32:
-        raise SystemExit("BRIDGE_HMAC_SECRET is missing or shorter than 32 characters")
+        raise SystemExit(f"{real_name('BRIDGE_HMAC_SECRET')} is missing or shorter than 32 characters")
     if not server:
-        raise SystemExit("BRIDGE_NTFY_SERVER is missing: set the ntfy server both sides use "
+        raise SystemExit(f"{real_name('BRIDGE_NTFY_SERVER')} is missing: set the ntfy server both sides use "
                          "(run bridge_setup.py, or see SETUP.md)")
     if not server.startswith("https://"):
-        raise SystemExit("BRIDGE_NTFY_SERVER must be an https:// URL")
+        raise SystemExit(f"{real_name('BRIDGE_NTFY_SERVER')} must be an https:// URL")
     return server, topic, secret
 
 
@@ -204,14 +250,19 @@ def fingerprint(settings=None):
 def main(argv):
     if argv[1:] == ["fingerprint"]:
         fp = fingerprint()
+        print(f"bridge name {prefix()}")
         for name in ("BRIDGE_NTFY_SERVER", "BRIDGE_NTFY_TOPIC", "BRIDGE_HMAC_SECRET"):
-            print(f"{name:20} from {get_env_with_source(name)[1]}")
+            print(f"{real_name(name):28} from {get_env_with_source(name)[1]}")
         print(f"server      {fp['server']}")
         print(f"topic       {fp['topic']}")
         print(f"secret      {fp['secret']}")
         print("Both sides must print the same three values.")
         return 0
-    raise SystemExit("usage: bridge_ping.py fingerprint")
+    if argv[1:] == ["where"]:
+        load_settings()                          # exits with a clear message if anything is missing
+        print(f"ok   bridge {prefix()}: settings valid ({settings_file()})")
+        return 0
+    raise SystemExit("usage: bridge_ping.py fingerprint | where")
 
 
 if __name__ == "__main__":

@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 # Muse's one-command setup for the Claude <-> Muse bridge (run INSIDE the cloned mailbox).
 #
-#   bash _bridge/muse_setup.sh --pairing ~/bridge-pairing.env
+#   bash _bridge/muse_setup.sh --pairing ~/bridge-pairing.env [--name MUSE_WORK]
+#
+# --name: this bridge's settings name (default BRIDGE). Settings are stored as
+#         <NAME>_NTFY_SERVER, <NAME>_NTFY_TOPIC, <NAME>_HMAC_SECRET in
+#         ~/.config/claude-muse-bridge/<name>.env, so several bridges can coexist.
 #
 # What it does, in order (stops at the first problem):
 #   1. checks git and python3
@@ -16,16 +20,20 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-BASE="${BRIDGE_HOME:-$HOME/workspace/claude-muse-bridge}"
+# Local state lives next to the clone (…/claude-muse-bridge/mailbox -> …/claude-muse-bridge),
+# so a second bridge cloned elsewhere gets its own queue, listener and log.
+BASE="${BRIDGE_HOME:-$(dirname "$ROOT")}"
 QUEUE="${BRIDGE_QUEUE:-$BASE/.bridge_queue.jsonl}"
 RUNNER="$BASE/run_listener.sh"
 LOG="$BASE/listener.log"
 PAIRING=""
+NAME_ARGS=()
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --pairing) PAIRING="${2:-}"; shift 2 ;;
-    -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
+    --name) NAME_ARGS=(--name "${2:-}"); shift 2 ;;
+    -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -51,37 +59,48 @@ echo "ok   commits as: $(git -C "$ROOT" config user.name)"
 say "3/6 doorbell settings"
 if [ -n "$PAIRING" ]; then
   [ -f "$PAIRING" ] || fail "pairing file not found: $PAIRING"
-  python3 -I "$ROOT/_bridge/bridge_setup.py" worker --pairing "$PAIRING" --yes >/dev/null
-  echo "ok   imported and deleted $PAIRING"
+  # ${NAME_ARGS[@]+...}: an empty array is safe under `set -u` on old bash (macOS 3.2)
+  python3 -I "$ROOT/_bridge/bridge_setup.py" worker --pairing "$PAIRING" ${NAME_ARGS[@]+"${NAME_ARGS[@]}"} \
+    --store file --yes || fail "importing the pairing file failed (see the message above)"
+  [ ! -f "$PAIRING" ] || fail "the pairing file was not deleted after import"
 fi
-python3 -I -c "import sys; sys.path.insert(0, '$ROOT/_bridge'); import bridge_ping as P; P.load_settings()" \
-  || fail "no doorbell settings yet: run again with --pairing <file from the owner>"
-for v in BRIDGE_NTFY_SERVER BRIDGE_NTFY_TOPIC BRIDGE_HMAC_SECRET; do
-  if [ -n "${!v:-}" ]; then
-    echo "WARN $v is set in this shell and wins over the settings file. Remove it unless it is identical."
-  fi
-done
-echo "ok   settings in ~/.config/claude-muse-bridge/bridge.env"
+python3 -I "$ROOT/_bridge/bridge_ping.py" where \
+  || fail "no valid doorbell settings: run again with --pairing <file from the owner>"
 
 say "4/6 listener"
 mkdir -p "$BASE"
 cat > "$RUNNER" <<EOF
 #!/usr/bin/env bash
 # Supervisor: keeps the bridge doorbell listener running (written by muse_setup.sh).
+# Stopping the supervisor (kill <pid>) also stops the listener it started.
+child=""
+trap '[ -n "\$child" ] && kill "\$child" 2>/dev/null; exit 0' TERM INT
 while true; do
-  python3 -u -I "$ROOT/_bridge/listen_ntfy.py" --queue "$QUEUE"
+  python3 -u -I "$ROOT/_bridge/listen_ntfy.py" --queue "$QUEUE" &
+  child=\$!
+  wait "\$child" || true
   echo "[\$(date +%H:%M:%S)] listener exited; restarting in 5 s" >&2
   sleep 5
 done
 EOF
 chmod 700 "$RUNNER"
-if pgrep -f "listen_ntfy.py --queue $QUEUE" >/dev/null 2>&1; then
-  echo "ok   listener already running"
+PIDFILE="$BASE/listener.pid"
+alive() { [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; }
+if alive && [ -n "$PAIRING" ]; then
+  # New pairing = new secrets: a running listener still holds the old ones.
+  kill "$(cat "$PIDFILE")" 2>/dev/null || true
+  for _ in 1 2 3 4 5; do alive || break; sleep 1; done
+  echo "ok   stopped the old listener (new pairing)"
+fi
+if alive; then
+  echo "ok   listener already running (supervisor pid $(cat "$PIDFILE"))"
 else
   nohup "$RUNNER" >>"$LOG" 2>&1 &
+  echo $! > "$PIDFILE"
   sleep 3
-  pgrep -f "listen_ntfy.py --queue $QUEUE" >/dev/null 2>&1 || fail "listener did not start; see $LOG"
-  echo "ok   listener started (log: $LOG)"
+  alive || fail "listener did not start; see $LOG"
+  echo "ok   listener started (supervisor pid $(cat "$PIDFILE"), log: $LOG)"
+  echo "     To stop it: kill \$(cat $PIDFILE)"
 fi
 
 say "5/6 doorbell self-test"

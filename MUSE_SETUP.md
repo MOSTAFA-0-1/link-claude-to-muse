@@ -53,8 +53,9 @@ write access, then send me the repo name and the pairing file."*
 
 The owner will:
 1. add your key in GitHub (*Settings -> Deploy keys -> Add deploy key*, with **Allow write access**),
-2. send you the **repo name** (`<owner>/<repo>`), and
-3. send you the **pairing file** `bridge-pairing.env` as a private file upload.
+2. send you the **repo name** (`<owner>/<repo>`) and the **bridge name**
+   (for example `MUSE_WORK`; `BRIDGE` if they did not choose one), and
+3. send you the **pairing file** (`<name>-pairing.env`) as a private file upload.
    It contains the doorbell secrets: never print it, paste it, commit it or keep copies.
 
 ## Phase 3 — clone and run the setup script
@@ -63,9 +64,16 @@ The owner will:
 mkdir -p ~/workspace/claude-muse-bridge
 git clone git@github-bridge:<owner>/<repo>.git ~/workspace/claude-muse-bridge/mailbox
 cd ~/workspace/claude-muse-bridge/mailbox
-bash _bridge/muse_setup.sh --pairing <path to bridge-pairing.env>
+bash _bridge/muse_setup.sh --pairing <path to the pairing file> --name <bridge name>
 ```
 (Answer `yes` if SSH asks to trust github.com the first time.)
+
+The bridge name decides where your settings live: `<NAME>_NTFY_SERVER`,
+`<NAME>_NTFY_TOPIC`, `<NAME>_HMAC_SECRET` in
+`~/.config/claude-muse-bridge/<name>.env`. Different bridges never overwrite
+each other. Connected to a second owner or workflow? Clone that bridge into its
+own folder (e.g. `~/workspace/<other-bridge>/mailbox`) and run its
+`muse_setup.sh` with its own name: it gets its own listener, queue and hook.
 
 The script checks your tools, sets your git name, imports the pairing file
 (and deletes it), starts a supervised doorbell listener, sends itself a signed
@@ -120,7 +128,8 @@ Tell the owner: *"Setup done, DOORBELL_VERIFIED. My fingerprint is: ..."*
 |---|---|
 | `SETUP FAILED: git pull failed` | The deploy key is missing or lacks write access: ask the owner. |
 | No `DOORBELL_VERIFIED` | Check the server URL can be reached from your network; send the owner the failing line. |
-| Fingerprint differs from the owner's | Ask the owner for a new pairing file and run `muse_setup.sh --pairing` again. |
+| Fingerprint differs from the owner's | Check you used the owner's bridge name; else ask for a new pairing file and run `muse_setup.sh --pairing ... --name ...` again (it restarts the listener). |
+| Stop the listener | `kill $(cat ~/workspace/claude-muse-bridge/listener.pid)` |
 | `finish_task` push rejected | `git pull --ff-only`, then run `finish_task.py` again. |
 | `NOTIFY failed after the push` | The result is pushed; run `python3 _bridge/notify.py result_ready` when the network works. |
 | Many `dropped ping (bad signature)` in `listener.log` | Someone else knows the topic, or the secrets differ: tell the owner. |

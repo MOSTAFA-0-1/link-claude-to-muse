@@ -28,6 +28,14 @@ pings but not the other's.
    should appear within a second. Pings are sent with `Cache: no`, so the
    server keeps no history: you only see pings sent while you watch.
 
+## Several bridges on one machine
+
+Each bridge clone has its own name (`.bridge-local.json`, set by the wizard).
+`claude_side.py check` and `bridge_setup.py fingerprint` print the name in use.
+If a tool uses the wrong values, run it from inside the right clone, and make sure
+no terminal has a `BRIDGE_PREFIX` variable left over. To rename a bridge, run the
+wizard again with `--name NEW` and re-pair the worker.
+
 ## The result is pushed but Claude is not woken
 
 - **The listener's output is buffered.** Under a pipe, Python buffers stdout,

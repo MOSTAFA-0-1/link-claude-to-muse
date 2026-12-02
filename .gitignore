@@ -28,3 +28,7 @@ Thumbs.db
 
 # Large media does not belong in plain git history: use Git LFS for
 # projects/*/artifacts/media, or deliver a small .link file pointing to storage.
+
+# Per-clone bridge name / storage / command (bridge_setup.py), and pairing files
+.bridge-local.json
+*-pairing.env

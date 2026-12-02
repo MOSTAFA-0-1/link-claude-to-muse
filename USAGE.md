@@ -123,6 +123,7 @@ For other folders, edit `allowed_paths` / `hold` for the project in
 | `claude_side.py preset <slug> [name]` | Show or set a project's preset. |
 | `claude_side.py fingerprint` | Values to compare with the worker. |
 | `claude_side.py check` | Setup self-check. |
-| `bridge_setup.py claude / worker / fingerprint` | Setup wizard. |
+| `bridge_setup.py claude / worker / fingerprint` | Setup wizard (`--name` per bridge, `--store env\|file`, `--command`). |
+| `bridge_ping.py where` | Which bridge name and settings this clone uses. |
 
 All are in `_bridge/`, run with `python -I` (Windows) or `python3 -I` (macOS/Linux).
